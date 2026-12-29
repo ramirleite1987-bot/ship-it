@@ -52,7 +52,7 @@ Breaks a product scope — a product doc, a tracker item, or a whole milestone �
 
 ### ⚙️ `/do-task` — execute a card end to end
 
-The workhorse. First completes cards whose PR was already merged, then checks ownership and blockers, implements test-first, validates the staged diff against the PR budget and opens a PR when configured. A bot with watch enabled hands off to `/watch-pr`. Blocked runs save a sanitized checkpoint and exit. You can approve an exception up front by typing it: `/do-task TASK-007 allow=.github/workflows/ci.yml` (also `allow=dep:<name>@<version>` and `allow=size:<n>`). One agent at a time is the default and needs no extra setup. Concurrent workers need a shared claim mechanism and separate worktrees. GitHub assignees alone do not serialize pickup.
+The workhorse. First completes the card and its blockers if their PR was already merged, then checks ownership and blockers, implements test-first, validates the staged diff against the PR budget and opens a PR when configured. A bot with watch enabled hands off to `/watch-pr`. Blocked runs save a sanitized checkpoint and exit. You can approve an exception up front by typing it: `/do-task TASK-007 allow=.github/workflows/ci.yml` (also `allow=dep:<name>@<version>` and `allow=size:<n>`). One agent at a time is the default and needs no extra setup. Concurrent workers need `workers: fleet` in `delivery.md`, a shared claim mechanism and separate worktrees. GitHub assignees alone do not serialize pickup.
 
 ### 👀 `/watch-pr` — babysit the review cycle
 

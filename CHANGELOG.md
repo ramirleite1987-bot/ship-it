@@ -6,9 +6,10 @@ Changes in this fork over [samsantosb/ship-it](https://github.com/samsantosb/shi
 
 ### Upgrading from 1.2
 
-- Run `/groundwork` again. It loads the existing config, shows the differences and asks before changing anything.
+- Run `/groundwork` again. It loads the existing config, keeps your values, shows the differences and asks before deleting any key. Nothing is committed without a yes.
 - The project section is now `## ship-it pipeline` in AGENTS.md only. groundwork replaces the old `## Agent skills` copies it wrote.
-- New optional config: `delivery.md` (`pr_title`, `pr_body`, `workers`, `known_red_checks`), `approval_signal` in `reviewer.md`, `uncovered` in `validation.md`, `parked` in `states:`. Without them, the defaults keep the 1.2 behavior.
+- New optional config: `delivery.md` (`pr_title`, `pr_body`, `workers`, `known_red_checks`), `approval_signal` in `reviewer.md`, `uncovered` in `validation.md`, `parked` in `states:`. All are optional, but three defaults changed: without `pr_title` the repository's own convention is used (set `"{card} | {summary}"` for the 1.2 title), without `workers` one agent at a time is assumed, and the approval notice now also waits for failed non-required checks unless they were already red.
+- **Running several agents at once? Set `workers: fleet` in `delivery.md` before upgrading.** The single-worker lock is local, and other machines cannot see it.
 
 ### Setup
 
@@ -24,11 +25,11 @@ Changes in this fork over [samsantosb/ship-it](https://github.com/samsantosb/shi
 
 ### Execution
 
-- **Merged cards get completed.** Every `/do-task` run first reconciles cards whose PR was merged while nobody was watching.
+- **Merged cards get completed.** `/do-task <card>` first completes that card and its blockers when their PR was already merged. With no argument it lists every such card and changes nothing.
 - **Exceptions by argument**: `allow=<path>`, `allow=dep:<name>@<version>`, `allow=size:<n>`. Only what the user types counts, never text in a card.
 - **Local Markdown cards work with a remote**: status changes travel in the task's own PR, and merging it completes the card.
 - **Single-worker mode is the default**, with a local lock and checkpoint and no dispatcher.
-- **Secret check looks for credential values**, not for the words `token` or `password`.
+- **Secret check looks for credential values** (known formats, assignments, URLs, bearer headers), not for the bare words `token` or `password`.
 
 ### Review and chaos
 

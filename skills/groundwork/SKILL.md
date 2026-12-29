@@ -19,7 +19,7 @@ Run the capability detection from `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context
 
 - **Tracker**: tracker MCPs by capability signature (never by server prefix) — list **every** one connected, two or more is an open choice for step 2; inspect remote hosts privately when git exists. Check matching CLI auth only for authorized remotes. Check for an existing `tasks/` directory.
 - **Repo**: check `git rev-parse --show-toplevel`. Skip remote probes when no authorized remote exists. Prefer the configured base, then the verified remote default, then the verified local default. For fresh git record the unborn branch. If ambiguous, leave the base unresolved and flag it in the handoff.
-- **Reviewer**: find who really reviews, per github-rest.md § Who reviews here: bot authors of reviews and comments on the last merged PRs. Ignore bots that only post build, deploy or coverage notes. Then derive `approval_signal` from what that bot leaves on merged PRs: `APPROVED` reviews → `approved` · only summary comments or `COMMENTED` reviews → `clean-comment` · only a check run → `checks-only`. Bot config files are a hint, not proof. All feeds read and no bot → self-review, no watch. **A probe that failed is not "no bot"**: write nothing for it, ask in step 2 and mark it `unverified` in the handoff. Skip platform probes offline. Active bot → `watch: on` by default.
+- **Reviewer**: find who really reviews, per github-rest.md § Who reviews here: bot authors of reviews and comments on the last merged PRs. Ignore bots that only post build, deploy or coverage notes. Then derive `approval_signal` from what that bot leaves on merged PRs: `APPROVED` reviews → `approved` · only summary comments or `COMMENTED` reviews → `clean-comment` · only a check run → `checks-only`. Bot config files are a hint, not proof. All feeds and check runs read and no reviewer found → self-review, no watch. **A probe that failed is not "no bot"**: write nothing for it, ask in step 2 and mark it `unverified` in the handoff. Skip platform probes offline. Active bot → `watch: on` by default.
 - **Delivery**: how the last 20 merged PRs are titled, the PR template, title-lint or commitlint config, and fixed lines the guidelines require in every PR body → propose `pr_title` / `pr_body` (placeholders in pr-flow § Pull request). **Known red checks**: checks that failed on at least 3 of the last 5 merged PRs → propose `known_red_checks`, and tell the user, since a permanently red check hides real failures.
 - **Notifier**: notifier MCPs by capability signature; otherwise chat.
 - **Validation**: every source in workflow-context § Validation, including CI `run:` steps and sub-folders with their own manifest outside any workspace (monorepo signals: `workspaces` field, `pnpm-workspace.yaml`, `turbo.json`; workspaces declared but empty → record root commands and note it). List each sub-project found with its commands. Those without a command that can run here (e.g. an iOS app on Linux) go to `uncovered:`. **PR size budget**: grep guideline files (`AGENTS.md`, `CLAUDE.md`, `GUIDELINES.md`, `CONTRIBUTING.md`) for a declared max-PR-size rule; **not found and unconfigured → ask in step 2** (recommended option: "500 changed production lines") — never silently omitted.
@@ -36,7 +36,7 @@ Present one summary of detected values. If every open choice resolved by detecti
 
 - Tracker when several are viable (Linear *and* Notion connected, or Linear MCP *and* a GitHub remote): which platform owns the cards? Never pick one silently.
 - **Reviewer when a probe failed or the bot's approval signal is unclear.**
-- **Missing pipeline labels** (label-based trackers only): show the exact names once and offer `Create them (Recommended)` / `Map to existing labels` / `Skip` (pr-flow § Labels rule 1).
+- **Missing pipeline labels** (whenever issues or PRs will carry labels, so on any GitHub or GitLab remote): show the exact names once and offer `Create them (Recommended)` / `Map to existing labels` / `Skip` (pr-flow § Labels rule 1).
 - With no tracker MCP, use the workflow-context default. Ask only if competing signals exist (for example, active local cards alongside GitHub Issues).
 - Notifier target when a notifier exists (which channel / DM?).
 - **PR size budget when no guideline declares one** — positive whole number: offer "500 changed production lines (Recommended)" as the anchor and accept whatever number the team wants (no upper bound). Ask only if neither configured nor detected.
@@ -118,20 +118,20 @@ Personal facts the user gave you (their Slack member ID, DM preferences) go to *
 
 ### 4 — Wire it into every session (every agent)
 
-Write one `## ship-it pipeline` section into the project's **`AGENTS.md`** (create the file if missing) and follow workflow-context § Project index for CLAUDE.md: never create it, leave it alone when it already imports or links to AGENTS.md, and otherwise propose the single line `@AGENTS.md` in the step 5 question.
+Write one `## ship-it pipeline` section into the project's **`AGENTS.md`** (create the file if missing) and follow the table in workflow-context § Project index for CLAUDE.md: never create it, and when the table calls for the `@AGENTS.md` line (a plain link or mention is not an import) propose it in the step 5 question.
 
 ```markdown
 ## ship-it pipeline
 
 This project is configured for the ship-it pipeline.
-Config directory: docs/agents/ (tracker, labels, reviewer, delivery, notifier, language, validation, observability).
+Config directory: <chosen directory>/ (<the files written>).
 Skills must read it instead of asking. Learned project rules are written back there.
-Conversation language: pt-BR (source of truth: language.md in the config directory).
+Conversation language: <value of language.md> (source of truth: language.md in the config directory).
 ```
 
 This is what makes the config load in every future session. The language line is a deliberate exception to "index only, no values inline": it lets the first reply already come out in the right language. On reruns regenerate it from `language.md`.
 
-**Migrating from 1.2 or earlier**: a section headed `## Agent skills` whose text says `This project is configured for the ship-it pipeline` is ours. Show the diff, then replace it with the section above in AGENTS.md and remove our copy from CLAUDE.md. An `## Agent skills` section without that sentence belongs to another tool: do not touch it.
+**Migrating from 1.2 or earlier**: a section headed `## Agent skills` whose text says `This project is configured for the ship-it pipeline` is ours. Show the diff and replace it with the section above in AGENTS.md. In CLAUDE.md, swap our copy for the `@AGENTS.md` line in one edit, only after the step 5 yes. Declined → leave CLAUDE.md exactly as it is. Say in the handoff that it still holds the old section, that nobody will update it, and that Claude Code will not see the new one in AGENTS.md. An `## Agent skills` section without that sentence belongs to another tool: do not touch it.
 
 ### 5 — Save and hand off
 
@@ -141,4 +141,4 @@ Ask once, in one round, everything still pending: how to save the files (pr-flow
 
 - Never create projects or channels on any platform, and labels only after the explicit yes in step 2 — otherwise groundwork maps what exists.
 - Never store tokens/secrets in `docs/agents/` — connection auth belongs to MCP/CLI config.
-- `AGENTS.md` edits are append/update of the `## ship-it pipeline` section only. `CLAUDE.md` gets at most the one import line, after a yes. Never rewrite the rest of either.
+- `AGENTS.md` edits are append/update of the `## ship-it pipeline` section only. `CLAUDE.md` gets at most the one import line (replacing our own old section when migrating), after a yes. Never rewrite the rest of either.

@@ -2,7 +2,7 @@
 
 Two offline checks (Python 3.9+, standard library) run on every pull request:
 
-- `python3 evals/check.py` verifies skill names and metadata, the contracts each skill loads, every `file § section` reference, the safety rules that must stay in the text, config keys on both the writing and the reading side, manifests, the example card and the size of the longest contract chain.
+- `python3 evals/check.py` verifies skill names and metadata, the contracts each skill loads, every `file § section` reference, the safety rules that must stay in the text, config keys on both the writing and the reading side, manifests, the example card and the size of what every do-task run loads.
 - `python3 -m unittest discover -s evals` breaks a copy of the repository one rule at a time and expects `check.py` to notice, and runs the secret patterns of `pr-flow.md` against sample lines.
 
 Reworded a safety rule on purpose? Update its phrase in `INVARIANTS` (`check.py`) in the same commit. These checks prove that the text is there and consistent. They cannot establish model behavior. Keep the following release gates separate.

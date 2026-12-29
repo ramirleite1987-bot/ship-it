@@ -60,7 +60,7 @@ When capability detection establishes a usable tracker, trace it as detected. Us
 
 ## Validation (resolved like a role, owned by do-task and chaos-engineering)
 
-Lint/typecheck/test commands follow the same resolution order: `docs/agents/validation.md` → detection → ask once (write back) → **none**. Detection reads, in order: `package.json` scripts (root, workspaces, **and sub-folders with their own `package.json` outside any workspace**), `Makefile`/`justfile`, `pyproject.toml`/`tox.ini`, `go.mod`, `Cargo.toml`, `Package.swift`, commands in guideline files and README, and the `run:` steps of CI workflows (what CI enforces is the best evidence).
+Lint/typecheck/test commands follow the same resolution order: `docs/agents/validation.md` → detection → ask once (write back) → **none**. Detection reads, in order: `package.json` scripts (root and workspaces), **sub-folders with their own manifest outside any workspace** (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Package.swift`, `*.xcodeproj`, `build.gradle*`), `Makefile`/`justfile`, `pyproject.toml`/`tox.ini`, `go.mod`, `Cargo.toml`, `Package.swift`, commands in guideline files and README, and the `run:` steps of CI workflows (what CI enforces is the best evidence).
 
 Every sub-project with its own manifest either gets commands or is listed under `uncovered:`. A change that touches an uncovered sub-project must say "not validated here: <path>" in the PR and handoff. Never report partial coverage as full.
 
