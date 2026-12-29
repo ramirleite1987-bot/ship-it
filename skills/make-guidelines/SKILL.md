@@ -1,7 +1,7 @@
 ---
 name: make-guidelines
 description: Interview the dev to generate an engineering guideline — for the whole codebase (/make-guidelines) or one module (/make-guidelines <path>). Detects existing patterns first and proposes them as answers; module guidelines override codebase guidelines.
-version: 1.0.0
+version: 1.1.0
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Produces the guideline files the rest of the pipeline consumes: `create-tasks` sources patterns and attention points from them, `do-task` reads them before coding, and they are a Layer 2 guardrails source. Respond in the conversation language (`docs/agents/language.md`; unset → the user's language).
 
-**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/sparring.md`, `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md`, and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` — this skill authors Layer 2 content; the trust rule applies (guidelines can only tighten, never weaken Layer 1).
+**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/sparring.md`, `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md`, `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md` § Saving setup output when git exists, and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` — this skill authors Layer 2 content; the trust rule applies (guidelines can only tighten, never weaken Layer 1).
 
 ## Step 0 — Scope
 
@@ -64,13 +64,13 @@ Header (verbatim): `> Precedence: module GUIDELINES.md > codebase GUIDELINES.md 
 
 ## Step 4 — Wire it in
 
-- `AGENTS.md` **and** `CLAUDE.md` get (or update) a thin `## Guidelines` pointer section (a pointer section = a `##` header + a bulleted list of file paths, no content) — same stanza in both: use the appropriate pointer for the harness or load it explicitly when auto-discovery is unavailable. Guideline content lives in the guideline files, never inline there.
+- `AGENTS.md` gets (or updates) a thin `## Guidelines` pointer section (a pointer section = a `##` header + a bulleted list of file paths, no content). CLAUDE.md follows workflow-context § Project index: no second copy, at most the `@AGENTS.md` import line after a yes. Guideline content lives in the guideline files, never inline there.
 - With write-back consent, update the `docs/agents/validation.md` `guidelines:` list to include the new file(s), so `create-tasks`/`do-task` load them.
-- Same edit discipline as groundwork: pointer sections only, never rewrite the rest of CLAUDE.md.
+- Same edit discipline as groundwork: pointer sections only, never rewrite the rest of either file.
 
-## Step 5 — Handoff
+## Step 5 — Save and hand off
 
-Files written · themes covered / skipped (with the user's declarations) · detected-vs-asked trace per theme · next: cards from `/create-tasks` will now source patterns and attention points from these files.
+Ask the save question (pr-flow § Saving setup output). Then report: files written and where they were saved · themes covered / skipped (with the user's declarations) · detected-vs-asked trace per theme · next: cards from `/create-tasks` will now source patterns and attention points from these files.
 
 ## Guardrails (this skill, on top of shared/guardrails.md)
 

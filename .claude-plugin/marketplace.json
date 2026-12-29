@@ -3,6 +3,7 @@
   "owner": {
     "name": "Samuel Santos"
   },
+  "description": "The ship-it delivery pipeline: from idea to reviewed pull request, on any coding agent.",
   "plugins": [
     {
       "name": "ship-it",

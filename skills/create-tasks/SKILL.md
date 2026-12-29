@@ -1,7 +1,7 @@
 ---
 name: create-tasks
 description: Break a product scope — a product doc, a tracker item, or a whole project/milestone — into technical cards ready for AI execution via /do-task. Deterministic split heuristics, mandatory preview before creating anything.
-version: 4.0.0
+version: 4.1.0
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Turns product scope into technical cards. Works against any tracker mode (`${CLAUDE_PLUGIN_ROOT}/shared/card-format.md`): tracker MCP, GitHub Issues via `gh`, or local Markdown. Respond in the conversation language (`docs/agents/language.md`; unset → the user's language).
 
-**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md` (roles + project config), `${CLAUDE_PLUGIN_ROOT}/shared/card-format.md` (plus `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md` § Labels before Mode B writes), and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` (this skill mutates trackers — the loading contract applies).
+**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md` (roles + project config), `${CLAUDE_PLUGIN_ROOT}/shared/card-format.md` (plus `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md` § Labels before Mode B writes and § Saving setup output for Mode C, and `${CLAUDE_PLUGIN_ROOT}/shared/github-rest.md` when a `gh` command fails), and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` (this skill mutates trackers — the loading contract applies).
 
 ## Step 0 — Resolve context and parse the input
 
@@ -20,7 +20,7 @@ Input shapes, checked in order (stop at the first match):
 1. **Path to a local `.md` file** → product doc; parents come from its scope.
 2. **Tracker item URL or identifier** (`ENG-790`, `#123`, `TASK-007`, item URL) → single parent. A URL pins the tracker (workflow-context rule).
 3. **Tracker project / milestone / epic URL** → collection of parents (tracker modes only).
-4. **Empty** → product-doc discovery order from card-format § Product context input; nothing found → offer to run `/create-product` right here.
+4. **Empty** → product-doc discovery order from card-format § Product context input; nothing found → tell the user to type `/create-product <idea>` and stop. It cannot be started from here.
 
 Malformed input → show the accepted shapes with one example each; never guess.
 
@@ -29,7 +29,7 @@ Malformed input → show the accepted shapes with one example each; never guess.
 - **Single parent**: fetch the item + comments. Terminal status (`done`/`canceled`) or existing children → ask before proceeding (possible duplicate work).
 - **Collection**: list items; keep only eligible parents — not sub-items, not terminal, no existing children. Record everything else in `skipped` with a reason. If the collection mixes product and non-product items and `docs/agents/tracker.md` defines no `product_filter`, ask once how to identify product items (a team name, a label, or "all items") and write the answer back as `product_filter:` in `tracker.md`.
 - **Product doc**: read it; the doc (or each of its major scope items, if clearly separable) is the parent scope. High-level acceptance criteria become the source of each card's `## Test criteria` (one `it` per criterion).
-- In all cases, read the project knowledge the cards must respect: the guideline files listed in `docs/agents/validation.md` and any `docs/agents/guardrails.md` rules. For each card's target area, the **nearest `GUIDELINES.md` up the tree wins** over the codebase-level one (make-guidelines precedence). No guidelines anywhere → offer `/make-guidelines` (the pipeline self-heals), or proceed with the card sourcing patterns from the code itself.
+- In all cases, read the project knowledge the cards must respect: the guideline files listed in `docs/agents/validation.md` and any `docs/agents/guardrails.md` rules. For each card's target area, the **nearest `GUIDELINES.md` up the tree wins** over the codebase-level one (make-guidelines precedence). No guidelines anywhere → mention once that the user can type `/make-guidelines` first, or proceed with the card sourcing patterns from the code itself.
 
 **Scope too vague to split** (no acceptance criteria, contradictory goals)? Run a sparring round (`${CLAUDE_PLUGIN_ROOT}/shared/sparring.md`) to close the gaps — never ship vague cards.
 
@@ -65,7 +65,7 @@ Per card: TAG + title per card-format rules; dependencies recorded (`blocked_by`
 
 Each card gets the full 5-section body from card-format — that document owns the format; this skill only decides the content:
 
-- `## What this card solves` from the parent's intent; `## Test criteria` derives one `it` per acceptance criterion; `## Implementation plan` is the executor's guide; `## Attention points` carries risks/retrocompat/anti-patterns (from the project's guidelines + this skill's analysis — at least one entry, never silent).
+- `## What this card solves` from the parent's intent; `## Test criteria` derives one `it` per acceptance criterion; `## Implementation plan` is the executor's guide; `## Attention points` carries risks/retrocompat/anti-patterns (from the project's guidelines + this skill's analysis — at least one entry, never silent). When the plan needs a file protected by guardrails.md (CI workflow, agent config) or a new dependency, add the line `Needs approval: allow=<path>` or `allow=dep:<name>@<version>`. It informs the user and approves nothing.
 - **Priority**: per card-format — inherit from the parent (Mode A) or default `3`; urgency comes **only** from the product doc or the user, never inferred from a card's position in the dependency chain or its perceived centrality.
 - **With a repo**: open the relevant files before citing `file:line` (citing unread paths is forbidden). Patterns and anti-patterns come from the project's guideline files — the skill never invents them.
 - **Without a repo**: degraded mode — no file anchors, concepts only, and the explicit `No codebase connected` marker.
@@ -75,7 +75,7 @@ Each card gets the full 5-section body from card-format — that document owns t
 
 Sanity ask first (single question, `Continue` / `Cancel`) when: `N > 6` for one parent, total `> 30` cards, or `> 15` parents.
 
-Then the preview: per-parent card list (TAG, title, key fields), split rationale (`Stage A: H2 → N=3 · Stage B: migration rule → N=4`) **including the per-card line estimates whenever H3 was evaluated** — the math must be checkable by the user in the preview, not buried, redundancy discoveries, skipped items with reasons, warnings. Options: **Create all** / **Cancel** — no partial approval; to create a subset, refine the scope and rerun.
+Then the preview: per-parent card list (TAG, title, key fields), split rationale (`Stage A: H2 → N=3 · Stage B: migration rule → N=4`) **including the per-card line estimates whenever H3 was evaluated** — the math must be checkable by the user in the preview, not buried, redundancy discoveries, skipped items with reasons, warnings, cards that need an `allow=` approval, and missing labels to create (pr-flow § Labels rule 1). Options: **Create all** / **Cancel** — no partial approval; to create a subset, refine the scope and rerun.
 
 ## Step 4 — Create (sequential, never parallel)
 
@@ -83,13 +83,13 @@ Cards are always **new items, children of the parent** — the parent is never c
 
 - **Mode A (tracker MCP)**: platform create with parent link; inherit team/project/milestone/labels/priority from the parent.
 - **Mode B (GitHub Issues)**: `gh issue create` per card-format Mode B — `ready-for-agent` + category label at creation, parent link, `Blocked by:` line.
-- **Mode C (Markdown)**: `TASK-NNN-slug.md` files + `INDEX.md` per card-format Mode C; ids = max existing + 1. When git exists apply `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md` through Commit. Use an owned non-base setup branch (including on unborn HEAD), commit only the approved tracker changes and report the continuation ref. Never push implicitly.
+- **Mode C (Markdown)**: `TASK-NNN-slug.md` files + `INDEX.md` per card-format Mode C; ids = max existing + 1. When git exists apply `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md` through Commit. Use an owned non-base setup branch (including on unborn HEAD) and commit only the approved tracker changes. With a remote, regenerate INDEX from the frontmatter on the base, then ask the save question (pr-flow § Saving setup output): `/do-task` needs the cards on the base, so recommend the PR and say it must be merged first. Without a remote report the continuation ref. Never push implicitly.
 
 Record each confirmed ID against the approved plan. On failure halt the queue and return the sanitized plan, completed IDs, pending links and remaining scope. For a rate limit, honor the retry hint if at most 60 seconds. Retry once only after verifying the item was never created. On uncertain outcomes reconcile before resuming via Step 1.
 
 ## Step 5 — Handoff
 
-Created cards (ids + paths/URLs) grouped by parent · skipped list · split rationale · resolution trace (workflow-context) · any write-back offer folded in here. End with: `Next: /do-task <first unblocked card>`. Then stop — no watching, no suggesting extra work.
+Created cards (ids + paths/URLs) grouped by parent · skipped list · split rationale · resolution trace (workflow-context) · any write-back offer folded in here. End with: `Next: /do-task <first unblocked card>` for the user to type, including any `allow=` that card needs and what it authorizes. Then stop — no watching, no suggesting extra work.
 
 ## Guardrails (this skill, on top of shared/guardrails.md)
 

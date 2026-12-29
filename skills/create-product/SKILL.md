@@ -1,7 +1,7 @@
 ---
 name: create-product
 description: Turn an idea, a conversation, or loose notes into a product document ready for /create-tasks — no PM required. Runs a sparring interview to fill the gaps, synthesizes the document, and publishes it where the project tracks work.
-version: 1.1.0
+version: 1.2.0
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Entry point of the pipeline. Anyone — founder, dev, designer, PM, whoever — brings raw material and leaves with a product document that `/create-tasks` can split into technical cards. The pipeline makes no assumption about who writes product scope or where: the document is produced by interview, not by role. Respond in the conversation language (`docs/agents/language.md`; unset → the user's language).
 
-**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md`, `${CLAUDE_PLUGIN_ROOT}/shared/sparring.md`, and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` — this skill writes product docs and may publish tracker items; the loading contract applies.
+**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md`, `${CLAUDE_PLUGIN_ROOT}/shared/sparring.md`, `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md` § Saving setup output when git exists, and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` — this skill writes product docs and may publish tracker items; the loading contract applies.
 
 Accepted input: free text in the argument, a path to a rough doc, "this conversation", or nothing at all (start from zero).
 
@@ -50,14 +50,14 @@ In the template, omit explanatory text after heading dashes. If an open decision
 
 ### 4 — Publish
 
-- Write the document to `docs/product/<slug>.md` in the project directory (works with or without git; create the folders if missing). One product doc per feature/product — no `PRODUCT.md` at root; that name is only honored as a legacy input by `/create-tasks`.
+- Write the document to `<product_docs>/<slug>.md` — `product_docs:` from `docs/agents/tracker.md`, else `docs/product/` — in the project directory (works with or without git; create the folders if missing). One product doc per feature/product — no `PRODUCT.md` at root; that name is only honored as a legacy input by `/create-tasks`.
 - **Tracker MCP / GitHub Issues mode**: additionally offer to publish a product item linking the doc, so the scope is visible where the team tracks work. Defer publication until the document URL is verified and accessible to that audience. Never push a local file implicitly.
 - Never overwrite an existing product doc silently — show what would change and confirm.
-- Fold everything the user must approve — overwrite (if any), tracker publish, and any pending config write-back — into **one** final confirmation, not a chain of prompts.
+- Fold everything the user must approve — overwrite (if any), tracker publish, how to save the doc in git (pr-flow § Saving setup output), and any pending config write-back — into **one** final confirmation, not a chain of prompts.
 
 ### 5 — Handoff
 
-Return the doc path (and item URL if published) plus the next step: `/create-tasks <path-or-url>`.
+Return the doc path, where it was saved (branch, PR, or `Not saved in git`), the item URL if published, and the next step for the user to type: `/create-tasks <path-or-url>`.
 
 ## Guardrails (this skill, on top of shared/guardrails.md)
 

@@ -1,7 +1,7 @@
 ---
 name: chaos-engineering
 description: Adversary of /do-task — read the implemented change, map the attack surface, write adversarial unit/E2E tests that try to break it (boundaries, nulls, broken money, hostile dependencies, concurrency, malicious payloads, unexpected state), run them locally, classify each KILLED/SURVIVED/INCONCLUSIVE, promote the useful ones to permanent regressions, and deliver a Chaos Report. Never touches production code, never hits remote environments. Use when the user asks to chaos-test, stress, or adversarially test a change.
-version: 1.0.0
+version: 1.1.0
 disable-model-invocation: true
 ---
 
@@ -11,7 +11,7 @@ Where `/do-task` builds, this tries to break. It takes a just-implemented change
 
 Philosophy: **an attack that SURVIVED is also a result.** The goal isn't to find bugs at any cost — it's to map where the code holds and where it cedes, and leave the tests that matter as regression inheritance.
 
-**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md`, `${CLAUDE_PLUGIN_ROOT}/shared/card-format.md`, `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md`, `${CLAUDE_PLUGIN_ROOT}/shared/autonomy.md`, and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` — this skill writes and runs tests and posts to trackers; the loading contract applies in full.
+**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md`, `${CLAUDE_PLUGIN_ROOT}/shared/card-format.md`, `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md`, `${CLAUDE_PLUGIN_ROOT}/shared/autonomy.md`, and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` — this skill writes and runs tests and posts to trackers; the loading contract applies in full. Add `${CLAUDE_PLUGIN_ROOT}/shared/github-rest.md` when a `gh` command fails or is refused.
 
 ## Step 0 — Resolve the target
 
@@ -58,14 +58,17 @@ Before sealing each finding, apply the **defense-lawyer test**: is there a readi
 
 ## Step 6 — Report and arsenal destination
 
-**Report** (always, per card-format § Chaos report placement): the full report is a local file `chaos-reports/<target>-<date>.md` (gitignored — add the entry if missing; skip when no git). The summary (~10 lines) goes to the card/PR per the resolved mode (comment in Mode A/B, appended `## Chaos Report` section in Mode C), with the AI-disclosure line; use the verdict rule in card-format § Chaos. Never mark an entirely inconclusive run as passed.
+**Report** (always, per card-format § Chaos target and report placement): the full report is a local file `chaos-reports/<target>-<date>.md` (gitignored — add the entry if missing; skip when no git). The summary (~10 lines) goes to the card/PR per the resolved mode (comment in Mode A/B, appended `## Chaos Report` section in Mode C), with the AI-disclosure line; use the verdict rule in card-format § Chaos. Never mark an entirely inconclusive run as passed.
 
 **Arsenal destination** — only the curated arsenal ships:
 
-"Open PR" requires the platform state OPEN. A closed, unmerged PR needs an explicit new target before shipping tests. For test routing only, treat verified merged changes and completed local deliveries as landed. A local `done` status does not prove base ancestry.
+"Open PR" requires the platform state OPEN. A closed, unmerged PR needs an explicit new target before shipping tests. For test routing only, treat verified merged changes and completed local deliveries as landed. A local `done` status does not prove base ancestry, and **an OPEN PR always routes by rule 2**, even when the card file on its branch already says `done` (pr-flow § Cards that live in the repo).
 
 1. 🛡️ SURVIVED covering a real gap (no existing test did) → **promote** as permanent regression (ships wherever the arsenal ships for this target).
-2. 💀 KILLED on an **open PR** (pre-merge) → the test ships **unskipped** and blocks the merge on purpose — the bug found before merge should block merge; the test is the fix's acceptance test.
+2. 💀 KILLED on an **open PR** (pre-merge) → check first whether a red test can really block (required checks on the base, github-rest.md § Checks) and whether it can be pushed (a pre-push hook that runs the suite would refuse it, and `--no-verify` is forbidden):
+   - **A required check runs this suite and the push is possible** → ship it **unskipped**. It blocks the merge on purpose and is the fix's acceptance test.
+   - **Otherwise (no required check, unknown, or a hook refuses it)** → an unskipped test would only be one more ignored red. Commit it **skipped** with `// CHAOS: <finding> — unskip with the fix`, and make the finding visible where the merge is decided: a PR comment opening with `Do not merge yet: <k> confirmed finding(s)`, each with severity and minimal repro.
+   - Either way name the way out: linked card → `chaos: found-bugs` on it, and `/do-task <card>` to fix on the same PR. No card → propose one `[FIX]` card (preview and confirm).
 3. 💀 KILLED on **already-landed code** (merged, or Mode C card already `done`) → commit with `it.skip` + `// CHAOS:` marker (can't break the base branch) and open a `[FIX]` follow-up card (never reopen the landed card — card-format § Chaos on merged cards).
 4. 🛡️ redundant (already covered) or ❓ inconclusive → **discard**. The arsenal isn't accumulation.
 
@@ -79,5 +82,5 @@ Before sealing each finding, apply the **defense-lawyer test**: is there a readi
 
 - **Chaos is local.** Never a request against staging/prod/partner APIs — hostility is simulated, without exception (guardrails).
 - **Production code is always read-only**, even on a written request to fix it mid-run. Limit code changes to tests, mocks and fixtures. Hand off fixes to a separate invocation of `/do-task`.
-- **Never leave a red test ownerless**: 💀 on an open PR blocks merge on purpose (that's the signal working); `it.skip` is reserved for landed findings (including verified completed local deliveries) or an explicit human "merge anyway" with a linked card. A red CI with no report, no owner, no plan is sabotage — never that.
+- **Never leave a red test ownerless**: 💀 on an open PR blocks merge on purpose when a required check can enforce it (that's the signal working); `it.skip` is reserved for landed findings (including verified completed local deliveries), open PRs where nothing enforces a red test (rule 2, with the PR comment), or an explicit human "merge anyway" with a linked card. **A skipped test without its visible finding is a hidden bug.** A red CI with no report, no owner, no plan is sabotage — never that.
 - **Theatrical chaos is forbidden**: no testing impossible-by-construction scenarios to pad the report; no asserting the current buggy behavior; no declaring 💀 when what broke was the mock or the clock.

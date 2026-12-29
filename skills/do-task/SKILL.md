@@ -1,7 +1,7 @@
 ---
 name: do-task
 description: Execute a card end to end — pick it up, implement following the guidelines, validate, open the PR, chain into /watch-pr. Full flow authorized by invocation (automode) — zero questions in the happy path; escalations park-and-notify instead of hanging. Use when the user asks to execute, implement, or do a card/task/issue.
-version: 1.0.0
+version: 1.1.0
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Executes one card through the full cycle. Thin orchestrator: the card supplies the contract, the guidelines supply the rules, `pr-flow` supplies the PR mechanics, `watch-pr` supplies the review cycle. Respond to the invoking user in the conversation language (`docs/agents/language.md`; unset → their language); team-visible surfaces follow `language:` in `docs/agents/tracker.md`.
 
-**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md`, `${CLAUDE_PLUGIN_ROOT}/shared/card-format.md`, `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md`, `${CLAUDE_PLUGIN_ROOT}/shared/autonomy.md`, and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` — this skill writes code, commits and pushes; the loading contract applies in full.
+**Load before acting**: `${CLAUDE_PLUGIN_ROOT}/shared/workflow-context.md`, `${CLAUDE_PLUGIN_ROOT}/shared/card-format.md`, `${CLAUDE_PLUGIN_ROOT}/shared/pr-flow.md`, `${CLAUDE_PLUGIN_ROOT}/shared/autonomy.md`, and `${CLAUDE_PLUGIN_ROOT}/shared/guardrails.md` — this skill writes code, commits and pushes; the loading contract applies in full. Add `${CLAUDE_PLUGIN_ROOT}/shared/github-rest.md` when a `gh` command fails or is refused.
 
 ## Automode contract
 
@@ -18,13 +18,15 @@ Invoking `/do-task` authorizes the complete flow: pickup → implement → valid
 ## Step 0 — Resolve and parse
 
 - Roles per workflow-context (config first, then detection/defaults — a role that would need a question in an unattended run falls to its default and is recorded in the trace).
-- Argument: card path (`tasks/TASK-007.md`), bare id (resolved via INDEX/tracker), or tracker URL (URL pins the tracker). **Empty argument** → list the unblocked `todo` cards and stop — choosing what to work on is the human's call, not automode's.
+- Argument: card path (`tasks/TASK-007.md`), bare id (resolved via INDEX/tracker), or tracker URL (URL pins the tracker). It may be followed by approvals such as `allow=.github/workflows/ci.yml` (guardrails.md § Approval by argument): record them in the checkpoint and trace.
+- **Reconcile first** (card-format § Status lifecycle, Reconcile): complete cards whose PR was already merged, before judging any blocker as open.
+- **Empty argument** → reconcile, list the unblocked `todo` cards and stop — choosing what to work on is the human's call, not automode's.
 
 ## Step 1 — Pickup (the lock)
 
 1. Read the card and check park markers first. Check for pending local finalization per card-format before interpreting status, including visible `done`. Reconcile under the verified claim and return after finalization. Follow autonomy.md for an explicit human resume. A competing or unverifiable claim → stop without changing the card.
-2. **Resume before fresh pickup**. For our verified `in-progress` card, inspect the checkpoint, worktree, branch and any existing PR. Preserve unrelated changes. Recheck blockers, run Test criteria to recover progress and continue at the first incomplete step. Reconcile an existing PR instead of opening another. For `in-review` use the existing PR. Never restart a completed card.
-3. **Fresh pickup** requires `todo` / `ready-for-agent`. Follow card-format § Concurrency for the selected mode. Under coordination, verify all blockers are done/closed as completed and the card is still eligible. Open or unknown blocker → park. Transition to `in-progress` and verify before implementation. Release coordination before starting long work.
+2. **Resume before fresh pickup**. For our verified `in-progress` card, inspect the checkpoint, worktree, branch and any existing PR. Preserve unrelated changes. Recheck blockers, run Test criteria to recover progress and continue at the first incomplete step. Reconcile an existing PR instead of opening another. For `in-review` use the existing PR. If it carries `chaos: found-bugs`, the work is those findings: unskip each `CHAOS:` test, make it pass and push to the same PR. Never restart a completed card.
+3. **Fresh pickup** requires `todo` / `ready-for-agent`. Follow card-format § Concurrency for the selected mode. Under coordination, verify all blockers are done/closed as completed and the card is still eligible. Open or unknown blocker → park. Transition to `in-progress` and verify before implementation. Release coordination before starting long work. `workers: single` (the default) uses the local lock and checkpoint of autonomy.md § Worker mode. The lack of a dispatcher is not a reason to park.
 
 ## Step 2 — Understand
 
@@ -38,16 +40,18 @@ Invoking `/do-task` authorizes the complete flow: pickup → implement → valid
 - Branch + commits per `pr-flow` (branch = card id; small named commits; secret check every commit).
 - **Test-first**: write the `Test criteria` as real failing tests, then implement until green. **Never weaken a criterion to make it pass** — a criterion that proves wrong goes back through escalation, not through a quiet edit.
 - Respect every Attention point; instrument exactly what the Observability section specifies, in the resolved stack.
+- Mode C with a remote → branch start, status writes and the final `done` commit follow pr-flow § Cards that live in the repo.
 - Estimate pending edits while working. Apply pr-flow § Diff budget to staged work before every commit. If the next change would exceed the limit, park with proposed split points.
 
 ## Step 4 — Validate
 
 - Run the resolved validation (workflow-context § Validation): lint, typecheck, tests — including the new test criteria. Failures → fix before any PR; unfixable after honest attempts → **park** with the failing output.
+- Touched a sub-project listed in `uncovered:` or with no command that runs here → name it as not validated in the PR and handoff.
 - No validation configured → state it explicitly in the PR body and handoff (never silent) — the card may still proceed; the statement is the gate.
 
 ## Step 5 — Review + PR
 
-- **Self-review always runs when configured** (it gates completion, not the PR): two-axis review — standards vs guidelines, spec vs Test criteria — and fix findings before anything ships. Changes to code, tests, build or validation inputs after validation invalidate the result. For a final tracker-only commit, verify that only expected lifecycle metadata, moves and INDEX changed and that validation inputs are unaffected. Repeat Step 4 and review after substantive changes. For tracker-only finalization use the metadata checks above and card-format § Local git finalization.
+- **Self-review always runs when configured** (it gates completion, not the PR): two-axis review — standards vs guidelines, spec vs Test criteria — and fix findings before anything ships. Changes to code, tests, build or validation inputs after validation invalidate the result. For a final tracker-only commit, verify that only expected lifecycle metadata, moves and INDEX changed and that validation inputs are unaffected. Repeat Step 4 and review after substantive changes, **two review passes at most**. Findings still open after the second go to the PR body, not into a third loop. For tracker-only finalization use the metadata checks above and card-format § Local git finalization.
 - **Verified remote + authorized PR tooling** → then per `pr-flow`: commit/push/PR/labels with read-back after each remote write; card → `in-review` (label swap / MCP state / frontmatter per mode).
 - **Remote configured but unavailable** → preserve local progress and park. **No remote** → pr-flow's scope line governs: commit locally if git exists, no push, no PR, no PR labels — skip straight to Step 6 after the self-review.
 
@@ -66,9 +70,9 @@ Invoking `/do-task` authorizes the complete flow: pickup → implement → valid
 
 1. Open or parked blockers at pickup.
 2. Card unexecutable as written (contradicts guidelines, no verifiable criteria).
-3. Diff will exceed the PR size budget → park with split points.
-4. A needed change touches a protected file (guardrails).
-5. A new dependency not in the lockfile (name + version in the park note; the approved-libraries guideline theme answers most of these without asking).
+3. Diff will exceed the PR size budget (or this run's `allow=size:`) → park with split points.
+4. A needed change touches a protected file not covered by this run's `allow=` (guardrails). Name every such file in one park note, so one resume command covers them all.
+5. A new dependency not in the lockfile and not in `allow=dep:` (name + version in the park note; the approved-libraries guideline theme answers most of these without asking).
 6. Validation failure that survives honest fix attempts.
 7. Suspected secret in the diff.
 

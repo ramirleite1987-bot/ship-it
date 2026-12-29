@@ -36,7 +36,7 @@ Every stage is also a valid entry point: already have a product doc? Start at `/
 
 ### 🏗️ `/groundwork` — set up once, never ask again
 
-One-time per-project setup. Silently detects the four roles every other skill depends on — **tracker** (Linear/Jira/Notion via MCP, GitHub Issues, or local Markdown), **repo** (remote + PR flow, local git, or no git), **reviewer** (bot, self-review, or human-only) and **notifier** (Slack/Discord/Teams or the chat itself) — plus validation commands, labels, observability stack and guardrails. Asks a single batched question for what detection can't settle, then writes human-readable config to `docs/agents/*.md` and wires it into `CLAUDE.md`/`AGENTS.md` so it loads in every future session, for every agent. It also asks which **language** the pipeline should speak with you — once, never again: the answer is persisted to `docs/agents/language.md` and mirrored into the `CLAUDE.md`/`AGENTS.md` stanza (auto-loaded at session start), so every future session opens in your language. The skill files are written in English, but your conversation doesn't have to be. Rerun anytime to review or update.
+One-time per-project setup. Silently detects the four roles every other skill depends on — **tracker** (Linear/Jira/Notion via MCP, GitHub Issues, or local Markdown), **repo** (remote + PR flow, local git, or no git), **reviewer** (bot, self-review, or human-only) and **notifier** (Slack/Discord/Teams or the chat itself) — plus validation commands, labels, observability stack and guardrails. Asks a single batched question for what detection can't settle, then writes human-readable config to `docs/agents/*.md` and wires it into the project's `AGENTS.md` so it loads in every future session, for every agent (an existing `CLAUDE.md` only gains an `@AGENTS.md` import line, with your OK). It recognises who really reviews your PRs, how your team titles them and which checks were already red, and ends by offering to commit the config. It also asks which **language** the pipeline should speak with you — once, never again: the answer is persisted to `docs/agents/language.md` and mirrored into the `AGENTS.md` section (auto-loaded at session start), so every future session opens in your language. The skill files are written in English, but your conversation doesn't have to be. Rerun anytime to review or update.
 
 ### 📏 `/make-guidelines` — turn tribal knowledge into enforceable rules
 
@@ -52,15 +52,15 @@ Breaks a product scope — a product doc, a tracker item, or a whole milestone �
 
 ### ⚙️ `/do-task` — execute a card end to end
 
-The workhorse. Checks ownership and blockers, implements test-first, validates the staged diff against the PR budget and opens a PR when configured. A bot with watch enabled hands off to `/watch-pr`. Blocked runs save a sanitized checkpoint and exit. Concurrent workers need a shared claim mechanism and separate worktrees. GitHub assignees alone do not serialize pickup.
+The workhorse. First completes cards whose PR was already merged, then checks ownership and blockers, implements test-first, validates the staged diff against the PR budget and opens a PR when configured. A bot with watch enabled hands off to `/watch-pr`. Blocked runs save a sanitized checkpoint and exit. You can approve an exception up front by typing it: `/do-task TASK-007 allow=.github/workflows/ci.yml` (also `allow=dep:<name>@<version>` and `allow=size:<n>`). One agent at a time is the default and needs no extra setup. Concurrent workers need a shared claim mechanism and separate worktrees. GitHub assignees alone do not serialize pickup.
 
 ### 👀 `/watch-pr` — babysit the review cycle
 
-Monitors reviews and CI. For owned branches with write access, it batches fixes, replies to eligible reviewers and retries verified transient failures once per check and SHA. Forks and other authors' branches are observation-only. Rerun after merge to reconcile the linked card. Local branches are preserved.
+Monitors reviews and CI. Understands reviewers that approve formally, only comment, or only report a check, and separates failures that were already red before your PR. For owned branches with write access, it batches fixes, replies to eligible reviewers and retries verified transient failures once per check and SHA. Forks and other authors' branches are observation-only. Rerun after merge to reconcile the linked card. Local branches are preserved.
 
 ### 💥 `/chaos-engineering` — the adversary
 
-Where `/do-task` builds, this tries to break. Maps the attack surface of a just-implemented change and writes adversarial tests from a vector catalog: boundaries, nulls and absence, broken money, hostile dependencies (500/429/timeout/truncated JSON), concurrency and idempotency, hostile payloads, impossible state, contract violations. Runs them locally — **never against staging, prod or partner APIs** — and classifies every attack: 💀 KILLED · 🛡️ SURVIVED · ❓ INCONCLUSIVE. *An attack that survived is also a result.* Useful tests are promoted to permanent regressions; kills on an open PR ship unskipped and block the merge on purpose; kills on landed code become `[FIX]` follow-up cards. Hard 3-round cap — infinite chaos is procrastination with extra steps.
+Where `/do-task` builds, this tries to break. Maps the attack surface of a just-implemented change and writes adversarial tests from a vector catalog: boundaries, nulls and absence, broken money, hostile dependencies (500/429/timeout/truncated JSON), concurrency and idempotency, hostile payloads, impossible state, contract violations. Runs them locally — **never against staging, prod or partner APIs** — and classifies every attack: 💀 KILLED · 🛡️ SURVIVED · ❓ INCONCLUSIVE. *An attack that survived is also a result.* Useful tests are promoted to permanent regressions; kills on an open PR ship unskipped and block the merge on purpose when a required check can enforce it (otherwise they ship skipped, with a "do not merge yet" comment on the PR); kills on landed code become `[FIX]` follow-up cards. Hard 3-round cap — infinite chaos is procrastination with extra steps.
 
 ### 📈 `/watch-health` — monitor a service or release
 
@@ -76,9 +76,10 @@ The contracts every skill satisfies — loaded on demand as `${CLAUDE_PLUGIN_ROO
 |---|---|
 | `workflow-context.md` | The four roles + validation + observability: capability-based detection, resolution order, defaults, write-back rules |
 | `card-format.md` | The card contract: 5-section body, status lifecycle, local Markdown / GitHub Issues / tracker-MCP modes |
-| `pr-flow.md` | Branch/commit/label/PR mechanics — including the secret check before every commit |
+| `pr-flow.md` | Branch/commit/label/PR mechanics — including the secret check before every commit, and how cards and setup files reach the base branch |
+| `github-rest.md` | GitHub over REST, for environments where `gh pr`/`gh issue` are refused (Claude Code cloud, CI tokens). Rule: a failed probe is "unknown", never "absent" |
 | `sparring.md` | The pressure-test interview loop |
-| `autonomy.md` | The automode contract: full-flow authorization and the park protocol (persist → notify → exit clean) |
+| `autonomy.md` | The automode contract: full-flow authorization, the park protocol (persist → notify → exit clean) and single-worker vs fleet mode |
 | `guardrails.md` | Two-layer safety: universal invariants (Layer 1) + project rules (Layer 2). Layer 2 can only tighten Layer 1, never loosen it |
 
 `examples/` holds one complete artifact chain (product doc → card → chaos report) as the reference implementation. `evals/` holds the repeatable validation battery — rerun after changing any skill or contract.
@@ -97,13 +98,13 @@ Any other mix works the same way — e.g. Jira tracker + GitLab repo, or GitHub 
 
 ## Configuration model
 
-Skills read project config from `docs/agents/*.md` in the target repository (pointed to from the project's `CLAUDE.md`/`AGENTS.md`). Written once by `/groundwork`, refined by write-backs during execution. No config? Skills resolve roles by detection and defaults for the current run, then offer to persist.
+Skills read project config from `docs/agents/*.md` in the target repository (pointed to from the project's `AGENTS.md`). A project that already uses `docs/agents/` for something else gets another directory, such as `docs/ship-it/`. Written once by `/groundwork`, refined by write-backs during execution. No config? Skills resolve roles by detection and defaults for the current run, then offer to persist.
 
 Defaults when nothing is configured:
 
 | Role | Default chain |
 |---|---|
-| Tracker | tracker MCP connected → use it · else GitHub remote + `gh` with Issues access → **GitHub Issues** · else → local Markdown cards in `tasks/` |
+| Tracker | one tracker MCP connected → use it · several connected → ask · else GitHub remote + `gh` with Issues access → **GitHub Issues** · else → local Markdown cards in `tasks/` |
 | Repo | remote + CLI/MCP → **full PR flow** · git repo only → local commits, no PR · no git → edit files only |
 | Reviewer | external bot detected → wait for it (`watch-pr`) · else → agent self-review before PR |
 | Notifier | the chat itself (final summary message) |
@@ -115,7 +116,7 @@ Defaults when nothing is configured:
 Install the repo **whole**, on any agent — copying `skills/*` out of the repo breaks the `${CLAUDE_PLUGIN_ROOT}/shared/` references.
 
 ```bash
-git clone https://github.com/samsantosb/ship-it
+git clone https://github.com/ramirleite1987-bot/ship-it
 ```
 
 ### Any agent (Kiro, opencode, Codex, Gemini CLI, Cursor, Zed, aider…)
@@ -135,17 +136,28 @@ The repo doubles as a Claude Code plugin and its own marketplace, so skills beco
 claude --plugin-dir ./ship-it
 
 # B) Install permanently:
-/plugin marketplace add samsantosb/ship-it
-/plugin install ship-it
+/plugin marketplace add ramirleite1987-bot/ship-it
+/plugin install ship-it@ship-it
 ```
 
 **Headless / fleet invocation** (VMs, CI, automation) — plugin skills are namespaced `/plugin-name:skill-name`:
 
 ```bash
-claude --bare --plugin-dir /path/to/ship-it \
+# A) Local Markdown cards, no connectors. Works with a Claude subscription login or an API key:
+claude --plugin-dir /path/to/ship-it \
   -p "/ship-it:do-task tasks/TASK-007.md" \
   --allowedTools "Bash,Read,Write,Edit,Glob,Grep"
 ```
+
+```bash
+# B) GitHub PRs with Linear cards. The tracker's MCP server and its tools must be passed explicitly:
+claude --plugin-dir /path/to/ship-it \
+  -p "/ship-it:do-task ENG-598" \
+  --mcp-config /path/to/linear.mcp.json \
+  --allowedTools "Bash,Read,Write,Edit,Glob,Grep,mcp__linear"
+```
+
+`--bare` starts faster but authenticates with an API key only and skips installed plugins and auto-loaded instruction files, so use it for option A with `ANTHROPIC_API_KEY` set. In `mcp__linear`, `linear` is the server name in your MCP file. A tool that is not allowed is refused in `-p` mode, and the run parks.
 
 The example grants broad shell access. Use an isolated worker with narrowly scoped permissions. Review the target and destinations first. Markdown instructions cannot enforce a sandbox. Pin a reviewed ship-it commit for repeatable runs.
 
@@ -155,7 +167,7 @@ Run `/groundwork` inside each project before first use (optional — skills fall
 
 ## Why it's harness-agnostic
 
-Nothing in the pipeline requires a specific model or harness: skills are plain-markdown playbooks over `git` + `gh`/`glab`, and the comprehension gates are validated on small models by design. [AGENTS.md](AGENTS.md) is the portability contract — resolve `${CLAUDE_PLUGIN_ROOT}` to this repo's root, substitute the few named tools per its equivalence table, and follow the same contracts. `/groundwork` writes the per-project index into the target repo's `AGENTS.md` *and* `CLAUDE.md`, so the config is discoverable by every harness. The difference between harnesses is invocation convenience, not capability.
+Nothing in the pipeline requires a specific model or harness: skills are plain-markdown playbooks over `git` + `gh`/`glab`, and the comprehension gates are validated on small models by design. [AGENTS.md](AGENTS.md) is the portability contract — resolve `${CLAUDE_PLUGIN_ROOT}` to this repo's root, substitute the few named tools per its equivalence table, and follow the same contracts. `/groundwork` writes the per-project index into the target repo's `AGENTS.md`, which most harnesses load by themselves, Claude Code included when the project has no `CLAUDE.md` (otherwise it is imported with one `@AGENTS.md` line). The difference between harnesses is invocation convenience, not capability.
 
 ## Repo layout
 
@@ -167,7 +179,7 @@ examples/         one worked artifact chain (product doc → card → chaos repo
 evals/            the validation battery — rerun after changing any skill; reference, not runtime
 ```
 
-Runtime needs only `skills/` and `shared/` (plus `.claude-plugin/` when installed as a plugin). Maintainers can run `python3 evals/check.py` offline. Python is optional and never needed to use a skill. See [evals](evals/README.md) for behavioral checks.
+Runtime needs only `skills/` and `shared/` (plus `.claude-plugin/` when installed as a plugin). Maintainers can run `python3 evals/check.py` and `python3 -m unittest discover -s evals` offline; both run on every pull request. Python is optional and never needed to use a skill. See [evals](evals/README.md) for behavioral checks.
 
 ## Conventions
 
@@ -178,6 +190,8 @@ Runtime needs only `skills/` and `shared/` (plus `.claude-plugin/` when installe
 - The plugin version in `.claude-plugin/plugin.json` is what installs track; the semver in each skill's frontmatter is informational changelog metadata.
 
 ## Credits
+
+This is a fork of [samsantosb/ship-it](https://github.com/samsantosb/ship-it), created by Samuel Santos, who designed the pipeline, its contracts and its skills. This fork adds the 1.3 changes listed in [CHANGELOG.md](CHANGELOG.md).
 
 Architecture patterns (per-project setup skill, label role mapping, interview loop, thin wrappers over shared cores, writing discipline) inspired by [Matt Pocock's skills](https://github.com/mattpocock/skills).
 
