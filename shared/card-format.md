@@ -32,14 +32,23 @@ States: `todo → in-progress → in-review → done`. Transition owners:
 | (created) → `todo` | create-tasks | at creation |
 | `todo` → `in-progress` | do-task | at pickup, **before** implementing — and only after verifying every `blocked_by` target is `done`/closed as completed; any open blocker → stop (park in automode — `autonomy.md`) |
 | `in-progress` → `in-review` | pr-flow step of do-task | at PR-open. **`in-review` exists only when a PR exists** — with no remote (or no git), `in-progress` transitions directly to `done` **(still gated on validation-or-explicit-none)** |
-| `in-review` → `done` | watch-pr or do-task on verified merge | at merge |
+| `in-review` → `done` | watch-pr, or do-task § Reconcile | at verified merge. Mode C with a remote: the merge itself carries it (pr-flow § Cards that live in the repo) |
 | `in-review` → `in-progress` | do-task / watch-pr | PR closed without merge |
 
 **No card reaches `done` without the validation gate** (`workflow-context.md` § Validation): run the resolved commands, or state in the handoff that none are configured — silent skips are forbidden.
 
 **Chaos on merged cards**: a chaos finding on a card already `done` never reopens it — open a `[FIX]` follow-up card referencing the finding.
 
-**Concurrency** (see autonomy.md). Re-read state, blockers and ownership under the claim before pickup. Before releasing pickup coordination, persist a unique non-secret claim ID and delivery ref in the shared dispatcher or tracker (optional `claim:` field in Mode C). Preserve it across interruption. Verify it against the private worker checkpoint and exclusive dispatcher lease on resume. Without proof the previous worker stopped, require manual reconciliation and explicit transfer before resuming. Release the claim only on verified completion, including local finalization below. Never infer ownership from a matching branch name or a shared bot login.
+**Reconcile — merged PRs whose card never moved.** Merges usually happen when no agent is watching, so do-task checks at the start of every run, before reading blockers: the target card and each of its blockers. On an empty argument, check every `in-review` card (up to 20, oldest first) but **write nothing**: list what would change, count verified merges as done for the listing and give `/do-task <card>` to apply each one.
+
+1. Read the card's current state first. Already `done` (some trackers close it on merge by themselves) → no status change. If it still carries the `found-bugs` marker, propose one `[FIX]` card per finding that has no card yet, on the first line of the handoff.
+2. Find its PR by the link on the card or by the card id in branch and title. No PR or more than one candidate → report, do not touch. **The PR must be ours**: linked from the card by your own comment or claim record. A branch name, a title or a copied disclosure line only suggests a candidate. Exception, Mode C with a remote, where nothing is written on the card: accept a PR opened by you or the invoking user, from this repository, that names the card and changes more than `tasks/`. Not ours → report, do not touch.
+3. PR **merged into the verified base** → check the validation evidence (passing checks on the merged head, or the PR's checklist or its explicit "none configured") and complete the card as its mode defines, with read-back. Missing evidence → report it as `merged, card not completed` and leave it. Mode C card with a remote still open on the base → count it as done for this run, write nothing, and give the user the exact edit to commit (`status: done`, move to `tasks/done/`). A completed card with the `found-bugs` marker follows step 1.
+4. PR closed without merge → `in-progress`. PR open → leave it.
+
+List every correction in the handoff. A blocker completed this way counts as done for the current run.
+
+**Concurrency** (see autonomy.md § Worker mode: with `workers: single`, the local state directory replaces the dispatcher, coordinator and claim record below, and its *Checkpoint missing* rule replaces the proof and manual transfer. Mode C keeps the `tasks/.locks/tracker` lock in both modes). Re-read state, blockers and ownership under the claim before pickup. Before releasing pickup coordination, persist a unique non-secret claim ID and delivery ref in the shared dispatcher or tracker (optional `claim:` field in Mode C). Preserve it across interruption. Verify it against the private worker checkpoint and exclusive dispatcher lease on resume. Without proof the previous worker stopped, require manual reconciliation and explicit transfer before resuming. Release the claim only on verified completion, including local finalization below. Never infer ownership from a matching branch name or a shared bot login.
 
 - **Modes A/B**: prefer an atomic conditional claim. Otherwise serialize pickup through a single dispatcher or external lock. GitHub assignees alone cannot guarantee exclusivity. Check for an existing owner before assignment and verify the expected sole claimant and state afterward. On conflict stop without overwriting the winner.
 - **Mode C**: serialize tracker writes (including ID allocation, status, moves and INDEX) in the shared tasks directory. Ensure `tasks/.locks/` exists. Acquire by exclusive directory creation of `tasks/.locks/tracker` without `-p` on a filesystem supporting atomic creation. Under the lock read current frontmatter including `done/`, check unique IDs, write changes and regenerate INDEX. Release only your own lock, even on failure. Never steal a lock based on age. Unknown owner or interrupted update → reconcile manually before continuing. Independent clones need a single tracker writer.
@@ -53,12 +62,12 @@ States: `todo → in-progress → in-review → done`. Transition owners:
 
 Native objects. Parent link via the platform's parent/sub-issue relation; inherit `team`/`project`/`milestone`/`labels`/`priority` from the parent (fields absent on the parent are skipped silently — never ask per field); never inherit `assignee`/`cycle`/`due date`. **Blockers**: the platform's native blocking relation when one exists; otherwise the parseable `Blocked by:` body line from Mode B. The concrete tool calls come from whatever MCP is connected — the contract names the operations, the executor maps them to the loaded tools.
 
-- **Status transitions** use the platform's native states. `/groundwork` records the mapping in `docs/agents/tracker.md` (`states:` block — e.g. `in-review: "In Review"`); unmapped transition → ask once (park in automode), offer write-back.
+- **Status transitions** use the platform's native states. `/groundwork` records the mapping in `docs/agents/tracker.md` (`states:` block — e.g. `in-review: "In Review"`, `parked: "Blocked"`); unmapped transition → ask once (park in automode), offer write-back.
 - **Hybrid setups are the norm here**: tracker Mode A composes freely with a GitHub/GitLab repo (full `pr-flow`) and an external notifier. The PR body links the tracker card by URL — `Closes #N` auto-close is a Mode B feature; in Mode A, `done` is set via the MCP after merge.
 
 ### Mode B — GitHub Issues (default with a GitHub remote)
 
-Via `gh` CLI (no MCP required):
+Via `gh` CLI (no MCP required). Issue commands refused → same operations in `${CLAUDE_PLUGIN_ROOT}/shared/github-rest.md`. Check first that the repository has Issues enabled (forks start with them off):
 
 - One issue per card: `gh issue create --title "..." --body-file ...`. create-tasks applies the `todo` state label (`ready-for-agent`) **at creation**, plus the category label from the TAG — both resolved through the role map (`docs/agents/labels.md`; rules and commands owned by `pr-flow.md` § Labels).
 - State labels mirror the lifecycle table above and are swapped on every transition (see `pr-flow.md` — a stale `in-progress` label on an issue in review is a bug). `in-progress` additionally sets the assignee (`--add-assignee`).
@@ -103,13 +112,13 @@ created: 2026-07-02
 
 - `parent:` anchors to a **real heading** in the source doc (e.g. `#scope`) — never invent anchors that don't exist as headings.
 - No platform parent in this mode, so nothing is inherited: `priority: 3` (normal) unless the product doc or the user states urgency; `labels` are free-form domain tags (the TAG category is the only convention).
-- `do-task` updates `status` + the INDEX line at each transition; `done` also moves the file to `tasks/done/` (filename unchanged).
+- `do-task` updates `status` + the INDEX line at each transition; `done` also moves the file to `tasks/done/` (filename unchanged). **With a remote, pr-flow § Cards that live in the repo governs instead** (status rides in the PR, INDEX stays out of it).
 - The card path is the "card URL" — `/do-task tasks/TASK-001-slug.md`. For bare `TASK-001`, use INDEX as a hint and match the exact frontmatter ID across `tasks/` and `tasks/done/`. Stop on duplicates. Repair a stale INDEX under the tracker lock.
 - `tasks/` is committed when git exists. For local-only work commit the final card and INDEX on the delivery branch and continue from that tip per pr-flow. Verify the latest tracker is present before each allocation. Use a single writer across independent worktrees. Only chaos reports are gitignored (below).
 
 ## Product context input (create-product output / create-tasks input)
 
-Default discovery order for the product document: explicit path argument → `docs/product/*.md` → `PRODUCT.md` (legacy) → tracker product items → none found: offer to run `/create-product` right there (the pipeline self-heals instead of aborting). Offer to save the resolved location to `docs/agents/tracker.md`.
+Default discovery order for the product document: explicit path argument → `docs/product/*.md` → `PRODUCT.md` (legacy) → tracker product items → none found: tell the user to type `/create-product` and stop. (Skills marked `disable-model-invocation` start only when a person types them. Never try to start one yourself.) `product_docs:` in `tracker.md` replaces `docs/product/` when set. Offer to save the resolved location to `docs/agents/tracker.md`.
 
 ## Chaos target and report placement
 
